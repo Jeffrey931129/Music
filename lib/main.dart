@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'media_handler.dart';
 import 'screens/home_shell.dart';
 import 'screens/sign_in_page.dart';
 import 'store.dart';
@@ -8,6 +9,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = AppStore();
   await store.load();
+  try {
+    await MediaHandler.start(store.player, durationOf: store.durationOf);
+  } catch (e) {
+    debugPrint('MediaHandler start error: $e');
+  }
   runApp(MusicApp(store: store));
 }
 

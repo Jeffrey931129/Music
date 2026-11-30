@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
+import 'download_notice.dart';
 import 'drive.dart';
 import 'models/profile.dart';
 import 'models/track.dart';
@@ -634,6 +635,7 @@ class AppStore extends ChangeNotifier {
     Object? lastError;
     _batchTotal = queue.length;
     _batchDone = 0;
+    unawaited(DownloadNotice.show(0, queue.length));
     try {
       for (final t in queue) {
         if (gen != _accountGen) return;
@@ -651,8 +653,10 @@ class AppStore extends ChangeNotifier {
           lastError = e;
         }
         _batchDone++;
+        unawaited(DownloadNotice.show(_batchDone, queue.length));
       }
     } finally {
+      unawaited(DownloadNotice.hide());
       _batchTotal = 0;
       _batchDone = 0;
       _batchCurrent = null;

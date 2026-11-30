@@ -48,6 +48,7 @@ class FadePlayer extends ChangeNotifier {
   Duration get position => _player.position;
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
+  Stream<PlaybackEvent> get eventStream => _player.playbackEventStream;
 
   List<Track> get queue => List.unmodifiable(_queue);
   int get index => _index;
