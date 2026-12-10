@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,10 +12,14 @@ enum PlayMode { order, shuffle, repeatOne }
 
 class FadePlayer extends ChangeNotifier {
   final Future<File> Function(Track track) resolve;
-  final AudioPlayer _player = AudioPlayer();
+  final AudioPlayer _player = AudioPlayer(handleInterruptions: false);
   final Random _random = Random();
   final List<String> _history = [];
   late final StreamSubscription<PlayerState> _stateSub;
+  late final StreamSubscription<bool> _playingSub;
+  final List<StreamSubscription<void>> _sessionSubs = [];
+  AudioSession? _session;
+  bool _resumeAfterInterruption = false;
 
   Duration fadeDuration = const Duration(milliseconds: 1500);
   List<Track> _queue = [];
@@ -36,6 +41,42 @@ class FadePlayer extends ChangeNotifier {
         unawaited(_load(_nextIndex(auto: true)));
       }
     });
+    _playingSub = _player.playingStream.listen(_syncPlaying);
+    unawaited(_initSession());
+  }
+
+  Future<void> _initSession() async {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+    _session = session;
+    _sessionSubs
+      ..add(session.interruptionEventStream.listen(_onInterruption))
+      ..add(session.becomingNoisyEventStream.listen((_) => pause()));
+  }
+
+  void _onInterruption(AudioInterruptionEvent event) {
+    if (event.type == AudioInterruptionType.duck) return;
+    if (event.begin) {
+      if (!_playing) return;
+      unawaited(pause());
+      _resumeAfterInterruption = event.type == AudioInterruptionType.pause;
+      return;
+    }
+    if (_resumeAfterInterruption) unawaited(play());
+    _resumeAfterInterruption = false;
+  }
+
+  Future<void> _startPlayer() async {
+    await _session?.setActive(true);
+    unawaited(_player.play());
+  }
+
+  void _syncPlaying(bool playing) {
+    if (_loading || playing == _playing) return;
+    _playing = playing;
+    ++_fadeToken;
+    if (!playing) unawaited(_setLevel(1));
+    notifyListeners();
   }
 
   Track? get current =>
@@ -94,17 +135,19 @@ class FadePlayer extends ChangeNotifier {
 
   Future<void> play() async {
     if (current == null) return;
+    _resumeAfterInterruption = false;
     _playing = true;
     notifyListeners();
     if (_loading) return;
     if (!_player.playing) {
       await _setLevel(0);
-      unawaited(_player.play());
+      await _startPlayer();
     }
     await _fadeTo(1);
   }
 
   Future<void> pause() async {
+    _resumeAfterInterruption = false;
     _playing = false;
     notifyListeners();
     if (_loading) return;
@@ -191,7 +234,7 @@ class FadePlayer extends ChangeNotifier {
       return;
     }
     await _setLevel(1);
-    unawaited(_player.play());
+    await _startPlayer();
   }
 
   Future<void> _setLevel(double level) async {
@@ -220,6 +263,10 @@ class FadePlayer extends ChangeNotifier {
   @override
   void dispose() {
     _stateSub.cancel();
+    _playingSub.cancel();
+    for (final sub in _sessionSubs) {
+      sub.cancel();
+    }
     _player.dispose();
     super.dispose();
   }
